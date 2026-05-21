@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Casino Mini</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { --bg:#0f1220; --card:#171b2f; --text:#f5f7ff; --muted:#aab2d5; --accent:#6c7bff; --accent2:#39d98a; --danger:#ff5d73; --line:rgba(255,255,255,.08); }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; background:radial-gradient(circle at top,#1b2140,var(--bg) 60%); color:var(--text); min-height:100vh; padding:16px; }
+    .wrap { max-width:520px; margin:0 auto; display:grid; gap:14px; }
+    .header,.card { background:rgba(23,27,47,.92); border:1px solid var(--line); border-radius:18px; padding:16px; box-shadow:0 12px 30px rgba(0,0,0,.25); }
+    .header h1 { margin:0 0 6px; font-size:22px; }
+    .header p { margin:0; color:var(--muted); line-height:1.4; }
+    .balance { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; background:rgba(255,255,255,.04); border-radius:14px; border:1px solid var(--line); }
+    .balance strong { font-size:18px; }
+    .game { display:grid; gap:12px; }
+    .game h2 { margin:0; font-size:18px; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; }
+    input,select { width:100%; background:#0f1324; color:var(--text); border:1px solid var(--line); border-radius:12px; padding:12px 14px; outline:none; font-size:15px; }
+    .btn { border:0; border-radius:12px; padding:12px 14px; cursor:pointer; font-weight:700; font-size:15px; color:white; transition:transform .08s ease, opacity .15s ease; flex:1; min-width:120px; }
+    .btn:active { transform:scale(.98); }
+    .primary { background:linear-gradient(135deg,var(--accent),#8c5cff); }
+    .success { background:linear-gradient(135deg,#24c97f,var(--accent2)); }
+    .danger { background:linear-gradient(135deg,#ff6f7f,var(--danger)); }
+    .ghost { background:transparent; border:1px solid var(--line); color:var(--text); }
+    .result { padding:14px; border-radius:14px; background:rgba(255,255,255,.04); border:1px solid var(--line); min-height:58px; line-height:1.45; color:var(--text); white-space:pre-line; }
+    .small { color:var(--muted); font-size:13px; line-height:1.4; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1>🎲 Casino Mini</h1>
+      <p>Монетка, слоты и кубик. Результат отправляется обратно в бот после окончания игры.</p>
+    </div>
+
+    <div class="card balance">
+      <div>
+        <div class="small">Баланс</div>
+        <strong id="balance">1000 монет</strong>
+      </div>
+      <button class="btn ghost" id="resetBtn" style="flex:0 0 auto; min-width:auto;">Сброс</button>
+    </div>
+
+    <div class="card game">
+      <h2>🪙 Монетка</h2>
+      <div class="row">
+        <select id="coinSide">
+          <option value="head">Орёл</option>
+          <option value="tail">Решка</option>
+        </select>
+        <input id="coinBet" type="number" min="1" value="50" />
+      </div>
+      <div class="row">
+        <button class="btn primary" id="coinPlay">Бросить</button>
+      </div>
+    </div>
+
+    <div class="card game">
+      <h2>🎰 Слоты</h2>
+      <div class="row">
+        <input id="slotsBet" type="number" min="1" value="50" />
+      </div>
+      <div class="row">
+        <button class="btn success" id="slotsPlay">Крутить</button>
+      </div>
+    </div>
+
+    <div class="card game">
+      <h2>🎲 Кубик</h2>
+      <p class="small">Ставка: на 6. Если выпадает 6 — выигрыш.</p>
+      <div class="row">
+        <input id="diceBet" type="number" min="1" value="25" />
+      </div>
+      <div class="row">
+        <button class="btn danger" id="dicePlay">Бросить</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="result" id="result">Готов к игре.</div>
+      <p class="small">Когда закончишь, нажми кнопку завершения ниже. Мини-игра отправит результат в бота.</p>
+      <div class="row">
+        <button class="btn primary" id="sendBtn">Завершить игру</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+
+    let balance = 1000;
+    let lastGame = "none";
+    let totalWin = 0;
+
+    const balanceEl = document.getElementById("balance");
+    const resultEl = document.getElementById("result");
+
+    function render() {
+      balanceEl.textContent = `${balance} монет`;
+    }
+
+    function setResult(text) {
+      resultEl.textContent = text;
+    }
+
+    function clampBet(value) {
+      const n = parseInt(value, 10);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    }
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      balance = 1000;
+      totalWin = 0;
+      lastGame = "reset";
+      render();
+      setResult("Баланс сброшен.");
+    });
+
+    document.getElementById("coinPlay").addEventListener("click", () => {
+      const bet = clampBet(document.getElementById("coinBet").value);
+      const side = document.getElementById("coinSide").value;
+      if (bet <= 0) return setResult("Введите корректную ставку.");
+      if (bet > balance) return setResult("Недостаточно монет.");
+      const roll = Math.random() < 0.5 ? "head" : "tail";
+      lastGame = "coin";
+      if (roll === side) {
+        const win = Math.floor(bet * 1.98);
+        balance += win;
+        totalWin += win;
+        setResult(`🪙 Выпало: ${roll === "head" ? "Орёл" : "Решка"}\n✅ Выигрыш +${win}`);
+      } else {
+        balance -= bet;
+        totalWin -= bet;
+        setResult(`🪙 Выпало: ${roll === "head" ? "Орёл" : "Решка"}\n❌ Проигрыш -${bet}`);
+      }
+      render();
+    });
+
+    document.getElementById("slotsPlay").addEventListener("click", () => {
+      const bet = clampBet(document.getElementById("slotsBet").value);
+      if (bet <= 0) return setResult("Введите корректную ставку.");
+      if (bet > balance) return setResult("Недостаточно монет.");
+      const symbols = ["🍒", "🍋", "🔔", "⭐", "7"];
+      const a = symbols[Math.floor(Math.random() * symbols.length)];
+      const b = symbols[Math.floor(Math.random() * symbols.length)];
+      const c = symbols[Math.floor(Math.random() * symbols.length)];
+      lastGame = "slots";
+      if (a === b && b === c) {
+        const win = bet * 8;
+        balance += win;
+        totalWin += win;
+        setResult(`🎰 ${a} ${b} ${c}\n🎉 Джекпот +${win}`);
+      } else if (a === b || b === c || a === c) {
+        const win = bet * 3;
+        balance += win;
+        totalWin += win;
+        setResult(`🎰 ${a} ${b} ${c}\n✨ Выигрыш +${win}`);
+      } else {
+        balance -= bet;
+        totalWin -= bet;
+        setResult(`🎰 ${a} ${b} ${c}\n❌ Проигрыш -${bet}`);
+      }
+      render();
+    });
+
+    document.getElementById("dicePlay").addEventListener("click", () => {
+      const bet = clampBet(document.getElementById("diceBet").value);
+      if (bet <= 0) return setResult("Введите корректную ставку.");
+      if (bet > balance) return setResult("Недостаточно монет.");
+      const roll = 1 + Math.floor(Math.random() * 6);
+      lastGame = "dice";
+      if (roll === 6) {
+        const win = bet * 5;
+        balance += win;
+        totalWin += win;
+        setResult(`🎲 Выпало: ${roll}\n🎉 Выигрыш +${win}`);
+      } else {
+        balance -= bet;
+        totalWin -= bet;
+        setResult(`🎲 Выпало: ${roll}\n❌ Проигрыш -${bet}`);
+      }
+      render();
+    });
+
+    document.getElementById("sendBtn").addEventListener("click", () => {
+      const payload = {
+        win: totalWin,
+        last_game: lastGame,
+        balance: balance
+      };
+      tg.sendData(JSON.stringify(payload));
+      tg.close();
+    });
+
+    render();
+  </script>
+</body>
+</html>
